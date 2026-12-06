@@ -6,7 +6,7 @@
 // so the output directory comes from MAKEFUN_OUTPUT_DIR when set,
 // else /output.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The line itself: 152 characters, one line, no trailing newline.
@@ -20,12 +20,35 @@ import { join } from "node:path";
 const LINE =
   "Thank you for your email. I am currently out of office, on holiday. The 10,000 prompts came with me, and they have already asked for the Wi-Fi password.";
 
-// Keep the line within the gate: 1 to 160 characters, not only whitespace.
-if (LINE.length < 1 || LINE.length > 160 || !LINE.trim()) {
-  throw new Error(`Line must be 1-160 non-blank characters, got ${LINE.length}`);
+// The gate: one line, 1 to 160 characters, not only whitespace,
+// and no line-break characters inside the line itself.
+const MIN_LENGTH = 1;
+const MAX_LENGTH = 160;
+
+if (
+  LINE.length < MIN_LENGTH ||
+  LINE.length > MAX_LENGTH ||
+  !LINE.trim() ||
+  /[\r\n]/.test(LINE)
+) {
+  throw new Error(
+    `Line must be ${MIN_LENGTH}-${MAX_LENGTH} non-blank characters on a single line, got ${LINE.length}`,
+  );
 }
 
 const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "entry.txt"), LINE, "utf8");
-console.log(`Wrote ${LINE.length} chars to ${join(outDir, "entry.txt")}`);
+const outPath = join(outDir, "entry.txt");
+
+// Write the line, then read it back and confirm the bytes on disk
+// are exactly the line — a determinism guard so a partial or
+// corrupted write can never pass silently.
+try {
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(outPath, LINE, "utf8");
+} catch (err) {
+  throw new Error(`Failed to write ${outPath}: ${(err as Error).message}`);
+}
+if (readFileSync(outPath, "utf8") !== LINE) {
+  throw new Error(`Written output at ${outPath} does not match the line`);
+}
+console.log(`Wrote ${LINE.length} chars to ${outPath}`);
